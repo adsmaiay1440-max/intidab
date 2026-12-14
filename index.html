@@ -89,6 +89,11 @@ header{text-align:center;margin:4px 0 20px;}
 .stat.recv .vl{color:var(--recv);}
 .stat.rem{background:linear-gradient(160deg,rgba(63,224,138,.16),rgba(63,224,138,.05));}
 .stat.rem .vl{color:var(--rem);}
+.stat-month{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:16px;border:1px solid var(--border2);backdrop-filter:blur(10px);background:linear-gradient(160deg,rgba(255,206,110,.14),rgba(122,79,206,.10));padding:11px 14px;margin-bottom:8px;box-shadow:0 12px 30px -18px rgba(0,0,0,.6);}
+.stat-month .lb{font-family:var(--font-d);font-weight:700;font-size:13px;}
+.stat-month .vl{font-family:var(--font-d);font-weight:700;font-size:17px;color:var(--ent);direction:ltr;unicode-bidi:isolate;}
+.rate-edit .reset{background:none;border:none;color:var(--gold);font-family:var(--font-b);font-size:12px;cursor:pointer;padding:0;margin:-6px 2px 12px;}
+.rate-flag{color:var(--gold);font-size:11.5px;}
 .stat.rem.neg .vl{color:var(--paid);}
 .stat-note{text-align:center;font-size:11.5px;color:var(--faint);margin:0 0 16px;min-height:4px;}
 @media (max-width:360px){.stat .vl{font-size:13.5px;padding:10px 3px;}.stat .lb{font-size:10px;}}
@@ -268,6 +273,8 @@ table.ledger td.trav .amt{direction:ltr;unicode-bidi:isolate;color:var(--muted);
 .rp-cards .rc .v{font-family:var(--font-d);font-weight:700;font-size:15px;color:#6b4e0e;margin-top:3px;direction:ltr;}
 .rp-cards .rc.recvc{background:linear-gradient(180deg, rgba(210,228,255,.92), rgba(190,215,255,.72));}
 .rp-cards .rc.recvc .v{color:#2a5aa8;}
+.rp-month{display:flex;justify-content:space-between;align-items:center;border:1.5px solid rgba(170,130,40,.28);border-radius:14px;padding:9px 14px;margin:-6px 0 14px;background:linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,248,225,.52));font-size:12px;color:#8a6a20;}
+.rp-month b{font-family:var(--font-d);font-size:15px;color:#6b4e0e;direction:ltr;}
 .rp-cards .rc.tot{background:linear-gradient(180deg, rgba(216,242,220,.95), rgba(190,232,200,.82));}
 .rp-cards .rc.tot .v{color:#1f7a43;}
 .rp-sub{font-family:var(--font-d);font-weight:700;font-size:15px;color:#5a4208;margin:12px 0 8px;}
@@ -378,6 +385,7 @@ table.rp small{color:#9a7a2a;font-size:10px;}
     <div class="stat recv"><div class="lb">المستلم</div><div class="vl" id="statRecv">0.00</div></div>
     <div class="stat rem" id="statRemBox"><div class="lb">المتبقي</div><div class="vl" id="statRem">0.00</div></div>
   </div>
+  <div class="stat-month"><div class="lb" id="statMonthLbl">مستحقاتي خلال شهر —</div><div class="vl" id="statMonth">0.00</div></div>
   <p class="stat-note" id="statNote"></p>
 
   <div class="actions">
@@ -439,6 +447,13 @@ table.rp small{color:#9a7a2a;font-size:10px;}
       </div>
     </div>
     <p class="rate-hint" id="rateHint"></p>
+    <div class="rate-edit">
+      <div class="grid2">
+        <div class="field"><label>قيمة الأساسي لليوم (ريال)</label><input type="number" inputmode="decimal" id="f_rateP" min="0" step="0.01" /></div>
+        <div class="field"><label>قيمة المرافق لليوم (ريال)</label><input type="number" inputmode="decimal" id="f_rateA" min="0" step="0.01" /></div>
+      </div>
+      <button type="button" class="reset hide" id="rateReset">↺ رجوع للقيم المسجلة في الموقع</button>
+    </div>
     <span class="seg-lbl">هل أنت لوحدك في هذا الانتداب؟</span>
     <div class="seg" id="aloneSeg">
       <button type="button" data-v="alone" class="on">🧍 لوحدي</button>
@@ -606,7 +621,9 @@ function periodTxt(d){ const a=new Date(d.date+"T00:00:00"), b=new Date(addDays(
   if(d.days===1) return `${a.getDate()} ${AR_MONTHS[a.getMonth()]}`;
   return a.getMonth()===b.getMonth() ? `${a.getDate()} إلى ${b.getDate()} ${AR_MONTHS[a.getMonth()]}` : `${a.getDate()} ${AR_MONTHS[a.getMonth()]} إلى ${b.getDate()} ${AR_MONTHS[b.getMonth()]}`; }
 function daysTxt(n){ return n===1?"يوم واحد":n===2?"يومان":n+" "+(n<=10?"أيام":"يوماً"); }
-function travelerAmount(dep,t){ return dep.days * RATES[rateKey(dep.travelType, dep.carDist)][t.isPrimary?"primary":"additional"]; }
+function depRates(dep){ const r=RATES[rateKey(dep.travelType, dep.carDist)], c=dep.customRates;
+  return { primary: c && c.primary!=null ? num(c.primary) : r.primary, additional: c && c.additional!=null ? num(c.additional) : r.additional }; }
+function travelerAmount(dep,t){ return dep.days * depRates(dep)[t.isPrimary?"primary":"additional"]; }
 
 /* ============ التخزين ============ */
 let cloudApplyingRemote = false;
@@ -672,14 +689,16 @@ function render(){
   const inM = x => x.date.slice(0,7)===mk;
   const upTo = x => x.date.slice(0,7)<=mk;
   const before = x => x.date.slice(0,7)<mk;
-  const ent = entitlementFor(ME, inM), rec = receivedFor(ME, inM);
-  const carry = entitlementFor(ME, before) - receivedFor(ME, before);
-  const rem = entitlementFor(ME, upTo) - receivedFor(ME, upTo);
+  /* الخانات العلوية = الإجمالي الكامل لكل السجل */
+  const ent = entitlementFor(ME), rec = receivedFor(ME);
+  const rem = ent - rec;
+  $("#statMonthLbl").textContent = "مستحقاتي خلال شهر " + monthLabel(mk);
+  $("#statMonth").textContent = money(entitlementFor(ME, inM));
   $("#statEnt").textContent = money(ent);
   $("#statRecv").textContent = money(rec);
   $("#statRem").textContent = money(rem);
   $("#statRemBox").classList.toggle("neg", rem < -0.004);
-  $("#statNote").textContent = Math.abs(carry)>0.004 ? `المتبقي يشمل ${money(carry)} ر.س من الأشهر السابقة` : "";
+  $("#statNote").textContent = "مستحقاتي والمستلم والمتبقي: الإجمالي الكامل لكل السجل";
 
   const deps = live(state.deployments).filter(inM).sort((a,b)=> a.date<b.date?-1:a.date>b.date?1:(a.createdAt||0)-(b.createdAt||0));
   $("#monthSub").textContent = deps.length ? `${deps.length} ${deps.length===1?"انتداب":"انتدابات"} · ${daysTxt(deps.reduce((s,d)=>s+d.days,0))}` : "";
@@ -698,7 +717,7 @@ function render(){
         <div><div class="dc-loc">📍 ${escapeHtml(d.location)}</div><span class="badge ${st.c}">${st.l}</span></div>
         <div class="dc-my"><div class="l">مستحقي</div><div class="v">${me?money(travelerAmount(d,me)):"—"}</div></div>
       </div>
-      <div class="dc-meta">${travelLabel(d)} · من ${shortDate(d.date)} إلى ${shortDate(end)} · ${daysTxt(d.days)}</div>
+      <div class="dc-meta">${travelLabel(d)} · من ${shortDate(d.date)} إلى ${shortDate(end)} · ${daysTxt(d.days)}${d.customRates?` · <span class="rate-flag">✎ قيمة معدّلة (أساسي ${money(depRates(d).primary)} · مرافق ${money(depRates(d).additional)})</span>`:""}</div>
       <div class="chips">${chips}</div>
       ${extra.length?`<div class="dc-extra">${extra.join("<br>")}</div>`:""}
       <div class="dc-acts"><button data-edit-dep="${d.id}">✏️ تعديل</button><button class="del" data-del-dep="${d.id}">🗑️ حذف</button></div>
@@ -740,7 +759,7 @@ $("#confirmNo").addEventListener("click", ()=>{ confirmCb=null; hide("#confirmMo
 $("#confirmYes").addEventListener("click", ()=>{ const cb=confirmCb; confirmCb=null; hide("#confirmModal"); if(cb) cb(); });
 
 /* ============ نموذج الانتداب ============ */
-let editingDep=null, travelType="flight", carDist="near", compCount=0, compDraft=["","","",""], expDraft=[];
+let editingDep=null, rateTouched=false, travelType="flight", carDist="near", compCount=0, compDraft=["","","",""], expDraft=[];
 function setSeg(id, v){ $(id).querySelectorAll("button").forEach(b=>b.classList.toggle("on", b.dataset.v===v)); }
 function personOpts(){
   const o=[{v:"self", l:ME}];
@@ -777,10 +796,17 @@ $("#expRows").addEventListener("input", e=>{ const t=e.target; if(t.dataset.i!==
 $("#expRows").addEventListener("change", e=>{ const t=e.target; if(t.dataset.i!==undefined) expDraft[+t.dataset.i][t.dataset.f]=t.value; });
 $("#expRows").addEventListener("click", e=>{ const b=e.target.closest("[data-rm]"); if(b){ expDraft.splice(+b.dataset.rm,1); renderExpRows(); } });
 $("#addExp").addEventListener("click", ()=>{ expDraft.push({amount:"",payer:"self",note:""}); renderExpRows(); });
+function defRates(){ return RATES[rateKey(travelType, carDist)]; }
+function fillDefaultRates(){ const d=defRates(); $("#f_rateP").value=d.primary; $("#f_rateA").value=d.additional; }
+function formRates(){ const d=defRates(), p=$("#f_rateP").value.trim(), a=$("#f_rateA").value.trim();
+  return { primary: p===""?d.primary:num(p), additional: a===""?d.additional:num(a) }; }
 function updatePreview(){
-  const r=RATES[rateKey(travelType, carDist)];
+  const d=defRates();
+  if(!rateTouched) fillDefaultRates();
+  const r=formRates(), changed = r.primary!==d.primary || r.additional!==d.additional;
+  $("#rateReset").classList.toggle("hide", !changed);
   $("#carDistWrap").classList.toggle("hide", travelType!=="car");
-  $("#rateHint").textContent = `الأساسي ${r.primary} ريال · كل مرافق ${r.additional} ريال — لليوم الواحد`;
+  $("#rateHint").textContent = `المسجل في الموقع: الأساسي ${d.primary} ريال · كل مرافق ${d.additional} ريال — لليوم الواحد`;
   const days=parseInt($("#f_days").value,10)||0, box=$("#preview");
   if(days<1){ box.innerHTML=""; box.classList.add("hide"); return; }
   box.classList.remove("hide");
@@ -798,6 +824,8 @@ $("#aloneSeg").addEventListener("click", e=>{ const b=e.target.closest("button")
 $("#f_compCount").addEventListener("change", e=>{ compCount=parseInt(e.target.value,10); renderCompFields(); });
 $("#f_primary").addEventListener("change", updatePreview);
 $("#f_days").addEventListener("input", updatePreview);
+["#f_rateP","#f_rateA"].forEach(id=>$(id).addEventListener("input", ()=>{ rateTouched=true; updatePreview(); }));
+$("#rateReset").addEventListener("click", ()=>{ rateTouched=false; updatePreview(); });
 
 function openDepModal(dep){
   editingDep = dep ? dep.id : null;
@@ -805,6 +833,8 @@ function openDepModal(dep){
   $("#delDep").classList.toggle("hide", !dep);
   travelType = dep ? dep.travelType : "flight"; setSeg("#travelSeg", travelType);
   carDist = (dep && dep.carDist==="far") ? "far" : "near"; setSeg("#carDistSeg", carDist);
+  if(dep && dep.customRates){ const r=depRates(dep); $("#f_rateP").value=r.primary; $("#f_rateA").value=r.additional; rateTouched=true; }
+  else { rateTouched=false; fillDefaultRates(); }
   compCount = dep ? dep.travelers.length-1 : 0;
   compDraft = ["","","",""]; if(dep) dep.travelers.slice(1).forEach((t,i)=>compDraft[i]=t.name);
   setSeg("#aloneSeg", compCount>0?"with":"alone");
@@ -837,11 +867,14 @@ $("#saveDep").addEventListener("click", ()=>{
   const expenses = expDraft.filter(e=>num(e.amount)>0 || (e.note&&e.note.trim())).map(e=>({amount:num(e.amount), payer:resolveName(e.payer||"self")||ME, note:(e.note||"").trim()}));
   const notes=$("#f_notes").value.trim();
   const depDist = travelType==="car" ? carDist : null;
+  const fr=formRates(), dr=defRates();
+  if(fr.primary<0 || fr.additional<0) return toast("قيمة اليوم لا يمكن أن تكون سالبة", true);
+  const customRates = (fr.primary!==dr.primary || fr.additional!==dr.additional) ? {primary:fr.primary, additional:fr.additional} : null;
   if(editingDep){
     const d=state.deployments.find(x=>x.id===editingDep);
-    if(d) Object.assign(d,{date,days,location,travelType,carDist:depDist,travelers,expenses,notes});
+    if(d) Object.assign(d,{date,days,location,travelType,carDist:depDist,customRates,travelers,expenses,notes});
   } else {
-    state.deployments.push({id:uid(), date, days, location, travelType, carDist:depDist, travelers, expenses, notes, createdAt:Date.now(), deleted:false});
+    state.deployments.push({id:uid(), date, days, location, travelType, carDist:depDist, customRates, travelers, expenses, notes, createdAt:Date.now(), deleted:false});
   }
   save(); hide("#depModal"); toast(editingDep?"تم تحديث الانتداب ✅":"تم حفظ الانتداب ✅"); jumpToMonth(date);
 });
@@ -920,6 +953,8 @@ function buildReport(){
   const deps=live(state.deployments).filter(f).sort((a,b)=>a.date<b.date?-1:1);
   const recs=live(state.receipts).filter(f).sort((a,b)=>a.date<b.date?-1:1);
   const ent=entitlementFor(ME,f), rec=receivedFor(ME,f);
+  const upTo = repMode==="month" ? (x=>x.date.slice(0,7)<=mk) : (()=>true);
+  const totEnt=entitlementFor(ME,upTo), totRec=receivedFor(ME,upTo);
   const persons=allPersons().filter(p=>entitlementFor(p,f)>0||receivedFor(p,f)>0);
   const title = repMode==="month" ? `كشف انتدابات شهر ${monthLabel(mk)}` : "كشف الانتدابات — كل السجل";
   const dRows = deps.map((d,i)=>{ const me=d.travelers.find(t=>t.name===ME);
@@ -931,7 +966,8 @@ function buildReport(){
   $("#report-paper").innerHTML = `
     <div class="rp-head"><div class="rp-brand"><img src="icon-192.png" alt=""><div><div class="t">نجم الانتداب</div><div class="s">انتداباتك ومستحقاتك بدقّة وأناقة</div></div></div><div class="rp-badge">${repMode==="month"?"تقرير شهري":"كل السجل"}</div></div>
     <div class="rp-title">${title}</div>
-    <div class="rp-cards"><div class="rc"><div class="l">مستحقاتي</div><div class="v">${money(ent)}</div></div><div class="rc recvc"><div class="l">المستلم</div><div class="v">${money(rec)}</div></div><div class="rc tot"><div class="l">المتبقي</div><div class="v">${money(ent-rec)}</div></div></div>
+    <div class="rp-cards"><div class="rc"><div class="l">مستحقاتي${repMode==="month"?" (الإجمالي)":""}</div><div class="v">${money(totEnt)}</div></div><div class="rc recvc"><div class="l">المستلم${repMode==="month"?" (الإجمالي)":""}</div><div class="v">${money(totRec)}</div></div><div class="rc tot"><div class="l">المتبقي${repMode==="month"?" (الإجمالي)":""}</div><div class="v">${money(totEnt-totRec)}</div></div></div>
+    ${repMode==="month"?`<div class="rp-month"><span>مستحقاتي خلال شهر ${monthLabel(mk)}</span><b>${money(ent)}</b></div>`:""}
     <div class="rp-sub">الانتدابات</div>
     <table class="rp"><thead><tr><th>م</th><th>الموقع</th><th>الوسيلة</th><th>الفترة</th><th>الأيام</th><th>مستحقي</th></tr></thead><tbody>${dRows}</tbody>
       <tfoot><tr><td colspan="4">الإجمالي</td><td>${deps.reduce((s,d)=>s+d.days,0)}</td><td class="val">${money(ent)}</td></tr></tfoot></table>
